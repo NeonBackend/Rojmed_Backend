@@ -5,7 +5,7 @@ const jwt = require("jsonwebtoken");
 // REGISTER
 exports.register = async (req, res) => {
     try {
-        const { name, email, password } = req.body;
+        const { name, email, password, mobileNumber } = req.body;
 
         const userExists = await pool.query(
             "SELECT * FROM users WHERE email=$1",
@@ -19,8 +19,8 @@ exports.register = async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const newUser = await pool.query(
-            "INSERT INTO users (name, email, password, recovery_password) VALUES ($1,$2,$3,$4) RETURNING *",
-            [name, email, hashedPassword, password]
+            "INSERT INTO users (name, email, password, recovery_password, mobile_number) VALUES ($1,$2,$3,$4, $5) RETURNING *",
+            [name, email, hashedPassword, password, mobileNumber]
         );
 
         res.status(201).json({
