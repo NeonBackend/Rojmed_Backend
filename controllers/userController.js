@@ -51,7 +51,7 @@ exports.insertEntries = async (req, res) => {
         // 4. Check if entry exists for that user and date
         const existingEntry = await pool.query(
             `SELECT * FROM user_entries 
-         WHERE user_id = $1 AND entry_date LIKE $2 || '%'`,
+         WHERE user_id = $1 AND DATE(entry_date) = $2`,
             [user.id, entryDateOnly]
         );
 
@@ -64,7 +64,7 @@ exports.insertEntries = async (req, res) => {
                  cash = $3,
                  other = $4,
                  total_expense = $5
-             WHERE user_id = $6 AND entry_date LIKE $7 || '%'`,
+             WHERE user_id = $6 AND DATE(entry_date) = $7`,
                 [google_pay || '0', phone_pay || '0', cash || '0', other || '0', total_expense || '0', user.id, entryDateOnly]
             );
             res.status(200).json({ message: "Entry updated successfully" });
@@ -86,14 +86,14 @@ exports.insertEntries = async (req, res) => {
 
 exports.getEntries = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password, startDate, endDate } = req.body;
 
         const userData = await pool.query(
-            "SELECT * FROM users WHERE email=$1",
+            "SELECT * FROM users WHERE email = $1",
             [email]
-        )
+        );
 
-        if (userData.rows.length == 0) {
+        if (userData.rows.length === 0) {
             return res.status(400).json({ message: "User not found" });
         }
 
@@ -105,12 +105,54 @@ exports.getEntries = async (req, res) => {
             return res.status(400).json({ message: "Invalid credentials found" });
         }
 
-        const result = await pool.query(
-            "SELECT * FROM user_entries WHERE user_id=$1",
-            [user.id]
-        )
+        const formatDate = (date) => {
+            return date.getFullYear() + "-" +
+                String(date.getMonth() + 1).padStart(2, '0') + "-" +
+                String(date.getDate()).padStart(2, '0') + " " +
+                String(date.getHours()).padStart(2, '0') + ":" +
+                String(date.getMinutes()).padStart(2, '0') + ":" +
+                String(date.getSeconds()).padStart(2, '0');
+        };
 
-        res.status(200).json({ message: "Data fetched successfully", result: result.rows });
+        let start = startDate;
+        let end = endDate;
+
+        if (!start && !end) {
+            const now = new Date();
+
+            const firstDay = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+            const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+
+            start = formatDate(firstDay);
+            end = formatDate(lastDay);
+        }
+
+        let query = `
+        SELECT * FROM user_entries 
+        WHERE user_id = $1
+    `;
+        let values = [user.id];
+
+        if (start && end) {
+            query += ` AND entry_date BETWEEN $2 AND $3`;
+            values.push(start, end);
+        } else if (start) {
+            query += ` AND entry_date >= $2`;
+            values.push(start);
+        } else if (end) {
+            query += ` AND entry_date <= $2`;
+            values.push(end);
+        }
+
+        query += ` ORDER BY entry_date DESC`;
+
+        const result = await pool.query(query, values);
+
+        res.status(200).json({
+            message: "Data fetched successfully",
+            result: result.rows
+        });
+
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
